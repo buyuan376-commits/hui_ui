@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知识库端·知识管理 · 漫画客服</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .grid{display:grid;grid-template-columns:360px 1fr;gap:16px;}
+  .dragger{border:1px dashed var(--border);border-radius:8px;background:#fafafa;padding:32px 16px;text-align:center;cursor:pointer;}
+  .dragger.drag{border-color:var(--primary);background:#e6f4ff;}
+  .dragger:hover{border-color:var(--primary);}
+  .dragger .ic{font-size:36px;color:var(--primary);}
+  .store-badges{display:flex;flex-wrap:wrap;gap:6px;}
+  .sb{font-size:12px;padding:2px 8px;border-radius:4px;background:#f6ffed;color:#389e0d;border:1px solid #b7eb8f;}
+  .sb.wait{background:#fff7e6;color:#d48806;border-color:#ffd591;}
+  .sb.fail{background:#fff1f0;color:#cf1322;border-color:#ffa39e;}
+  .pending-name{font-size:13px;color:var(--text-2);margin-top:10px;text-align:left;}
+  .mask{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:50;}
+  .drawer{position:fixed;top:0;right:0;height:100vh;width:520px;max-width:92vw;background:#fff;box-shadow:-4px 0 24px rgba(0,0,0,.12);z-index:51;display:none;flex-direction:column;}
+  .drawer .dh{padding:16px 20px;border-bottom:1px solid var(--border-2);display:flex;justify-content:space-between;align-items:center;}
+  .drawer .db{flex:1;overflow:auto;padding:16px 20px;}
+  .dtabs{display:flex;gap:8px;margin-bottom:14px;}
+  .dtab{font-size:13px;padding:5px 12px;border-radius:14px;background:#f0f0f0;color:var(--text-2);cursor:pointer;}
+  .dtab.on{background:#e6f4ff;color:var(--primary);}
+  .chunk{border:1px solid var(--border-2);border-radius:8px;padding:12px;margin-bottom:10px;}
+  .chunk .ct{font-size:13px;font-weight:600;margin-bottom:6px;color:var(--text);}
+  .chunk .cx{font-size:13px;color:var(--text-2);line-height:1.6;}
+  .qa{border-left:3px solid #722ed1;background:#fafaff;border-radius:6px;padding:10px 12px;margin-bottom:10px;}
+  .qa .qq{font-size:13px;font-weight:600;margin-bottom:4px;}
+  .qa .qa-a{font-size:13px;color:var(--text-2);}
+  .sim-wrap{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-2);}
+  .sim-label{font-size:12px;color:#722ed1;margin-bottom:6px;}
+  .sim-list{display:flex;flex-wrap:wrap;gap:6px;}
+  .sim{font-size:12px;padding:2px 8px;border-radius:12px;background:#f9f0ff;color:#722ed1;border:1px solid #d3adf7;}
+  .meta-row{display:flex;justify-content:space-between;font-size:13px;padding:7px 0;border-bottom:1px dashed var(--border-2);}
+  .close-x{cursor:pointer;font-size:18px;color:var(--text-2);background:none;border:none;}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="logo"><span class="dot"></span>作者协助 Agent</div>
+    <div class="seg">
+      <a href="06-dashboard.html">数据看板</a>
+      <a href="02-author-chat.html">作者端</a>
+      <a href="04-agent-workspace.html">座席端</a>
+      <a class="active" href="05-knowledge.html">知识库端</a>
+    </div>
+    <div class="spacer"></div>
+    <div class="bell">🔔</div>
+    <div class="account"><span class="avatar">管</span><span>知识库管理员 · 王敏</span></div>
+  </div>
+
+  <div class="page">
+    <div class="section-title">知识管理</div>
+    <div class="grid">
+      <!-- 上传 -->
+      <div class="card" style="padding:16px;">
+        <div class="dragger" id="dragger" onclick="document.getElementById('fileInput').click()">
+          <div class="ic">⬆</div>
+          <div style="margin-top:8px;">点击或拖拽 md 文件到此处上传</div>
+          <div class="muted small mt8">仅支持 .md 格式 · 上传后自动切片并入 4 个库</div>
+          <div class="pending-name" id="pendingName"></div>
+        </div>
+        <input type="file" id="fileInput" accept=".md" style="display:none;" onchange="onPick(this)">
+        <div class="mt16 small muted">入库流程：切片 → ①向量化入<b>向量库</b> ②入<b>关键词检索库</b> ③统计入<b>元数据库</b> ④自动提取 QA 入<b>QA库</b>（均 SQLite）</div>
+        <button class="btn btn-primary mt16" id="ingestBtn" style="width:100%;" onclick="startIngest()" disabled>开始入库</button>
+      </div>
+
+      <!-- 文件列表 -->
+      <div class="card" style="overflow:hidden;">
+        <table>
+          <thead><tr><th>文件名</th><th style="width:90px;">切片数</th><th style="width:260px;">入库状态（4库）</th><th style="width:150px;">上传时间</th><th style="width:110px;">操作</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="muted small mt16" id="footer"></div>
+  </div>
+
+  <!-- 文件详情抽屉 -->
+  <div class="mask" id="mask" onclick="closeDrawer()"></div>
+  <div class="drawer" id="drawer">
+    <div class="dh">
+      <div><b id="dvName">—</b><div class="muted small" id="dvSub"></div></div>
+      <button class="close-x" onclick="closeDrawer()">✕</button>
+    </div>
+    <div class="db">
+      <div class="dtabs">
+        <span class="dtab on" data-t="chunks" onclick="switchTab('chunks')">切片内容</span>
+        <span class="dtab" data-t="qa" onclick="switchTab('qa')">QA 问答对</span>
+        <span class="dtab" data-t="meta" onclick="switchTab('meta')">元数据</span>
+      </div>
+      <div id="dvBody"></div>
+    </div>
+  </div>
+
+<script src="assets/app.js"></script>
+<script>
+  MangaKB.seedIfEmpty(MANGA_KB_SEED);
+  var pendingFile=null;
+  function esc(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  function sbHtml(f){
+    if(f.stores.vector==='fail') return '<div class="store-badges"><span class="sb fail">解析失败</span></div>';
+    function one(key,label){
+      var st=f.stores[key];
+      var cls=st==='ok'?'sb':(st==='fail'?'sb fail':'sb wait');
+      var txt;
+      if(key==='qa') txt=st==='ok'?('QA·'+f.qaCount+'条✓'):(st==='fail'?'QA失败':'QA 处理中');
+      else txt=st==='ok'?label+'✓':(st==='fail'?label+'失败':label+'…');
+      return '<span class="'+cls+'">'+txt+'</span>';
+    }
+    return '<div class="store-badges">'+one('vector','向量')+one('keyword','关键词')+one('meta','元数据')+one('qa','QA')+'</div>';
+  }
+
+  function render(){
+    var list=MangaKB.list();
+    document.getElementById('rows').innerHTML=list.map(function(f){
+      var op;
+      if(f.status==='failed') op='<a href="#" onclick="retryF('+f.id+');return false;">重试</a>';
+      else if(f.status==='ingesting') op='<span class="muted">入库中</span>';
+      else op='<a href="#" onclick="viewF('+f.id+');return false;">查看</a>';
+      op+=' · <a href="#" style="color:#cf1322" onclick="delF('+f.id+');return false;">删除</a>';
+      var chunks=f.chunks||'—';
+      return '<tr><td>'+esc(f.filename)+'</td><td>'+chunks+'</td><td>'+sbHtml(f)+'</td><td>'+esc(f.uploaded_at)+'</td><td>'+op+'</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="muted" style="text-align:center;padding:30px;">暂无文件，请上传 .md</td></tr>';
+    document.getElementById('footer').textContent='共 '+list.length+' 个文件 · QA 库由系统从文档自动提取问答对，供检索生成链路「QA 直答（相似度≥0.8）」使用。';
+  }
+
+  // —— 上传：选择文件 ——
+  function pick(name){
+    if(!/\.md$/i.test(name)){ alert('仅支持 .md 格式'); return false; }
+    pendingFile=name;
+    document.getElementById('pendingName').textContent='已选择：'+name;
+    document.getElementById('ingestBtn').disabled=false;
+    return true;
+  }
+  function onPick(input){ var f=input.files&&input.files[0]; if(!f) return; if(!pick(f.name)) input.value=''; }
+
+  // 拖拽
+  var dz=document.getElementById('dragger');
+  ['dragenter','dragover'].forEach(function(ev){ dz.addEventListener(ev,function(e){e.preventDefault();dz.classList.add('drag');}); });
+  ['dragleave','drop'].forEach(function(ev){ dz.addEventListener(ev,function(e){e.preventDefault();dz.classList.remove('drag');}); });
+  dz.addEventListener('drop',function(e){ var f=e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) pick(f.name); });
+
+  // —— 开始入库：分步模拟 4 库 ——
+  function runIngest(id){
+    var timer=setInterval(function(){ var more=MangaKB.ingestStep(id); render(); if(!more) clearInterval(timer); }, 700);
+  }
+  function startIngest(){
+    if(!pendingFile) return;
+    var f=MangaKB.add(pendingFile);
+    pendingFile=null;
+    document.getElementById('pendingName').textContent='';
+    document.getElementById('ingestBtn').disabled=true;
+    document.getElementById('fileInput').value='';
+    render();
+    runIngest(f.id);
+  }
+
+  // —— 详情抽屉 ——
+  var curFile=null, curTab='chunks';
+  function viewF(id){
+    curFile=MangaKB.getById(id); curTab='chunks';
+    document.getElementById('dvName').textContent=curFile.filename;
+    document.getElementById('dvSub').textContent='切片 '+curFile.chunks+' 段 · QA '+curFile.qaCount+' 条 · '+curFile.uploaded_at;
+    document.querySelectorAll('.dtab').forEach(function(t){t.classList.toggle('on',t.dataset.t==='chunks');});
+    renderDrawer();
+    document.getElementById('mask').style.display='block';
+    document.getElementById('drawer').style.display='flex';
+  }
+  function closeDrawer(){ document.getElementById('mask').style.display='none'; document.getElementById('drawer').style.display='none'; }
+  function switchTab(t){ curTab=t; document.querySelectorAll('.dtab').forEach(function(x){x.classList.toggle('on',x.dataset.t===t);}); renderDrawer(); }
+  function renderDrawer(){
+    var f=curFile, body=document.getElementById('dvBody');
+    if(curTab==='chunks'){
+      body.innerHTML=(f.chunkList||[]).map(function(c){
+        return '<div class="chunk"><div class="ct">#'+c.idx+' '+esc(c.title)+'</div><div class="cx">'+esc(c.text)+'</div></div>';
+      }).join('') || '<div class="muted" style="padding:20px 0;">无切片数据</div>';
+    } else if(curTab==='qa'){
+      body.innerHTML=(f.qaList||[]).map(function(q){
+        var sims=(q.sims||[]).map(function(s){return '<span class="sim">'+esc(s)+'</span>';}).join('');
+        var simBlock=sims?'<div class="sim-wrap"><div class="sim-label">相似问（'+(q.sims.length)+'）</div><div class="sim-list">'+sims+'</div></div>':'';
+        return '<div class="qa"><div class="qq">Q：'+esc(q.q)+'</div><div class="qa-a">A：'+esc(q.a)+'</div>'+simBlock+'</div>';
+      }).join('') || '<div class="muted" style="padding:20px 0;">无 QA 数据</div>';
+    } else {
+      var m=f.meta||{};
+      body.innerHTML=Object.keys(m).map(function(k){
+        var labels={size:'文件大小',tokens:'Token 数',lang:'语言',section:'所属栏目',version:'版本',error:'错误'};
+        return '<div class="meta-row"><span class="muted">'+(labels[k]||k)+'</span><span>'+esc(String(m[k]))+'</span></div>';
+      }).join('')
+      +'<div class="meta-row"><span class="muted">切片数</span><span>'+f.chunks+'</span></div>'
+      +'<div class="meta-row"><span class="muted">QA 条数</span><span>'+f.qaCount+'</span></div>';
+    }
+  }
+  function retryF(id){ MangaKB.retry(id); render(); runIngest(id); }
+  function delF(id){ if(!confirm('确定删除该文件及其 4 库索引？')) return; MangaKB.remove(id); render(); }
+
+  render();
+</script>
+</body>
+</html>

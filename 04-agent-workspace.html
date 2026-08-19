@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>座席端·工单工作台 · 漫画客服</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .wk{display:grid;grid-template-columns:300px 1fr 300px;gap:14px;height:calc(100vh - 56px);padding:14px;max-width:1440px;margin:0 auto;}
+  .col{display:flex;flex-direction:column;overflow:hidden;}
+  .col .hd{padding:12px 14px;border-bottom:1px solid var(--border-2);display:flex;justify-content:space-between;align-items:center;}
+  .filters{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--border-2);flex-wrap:wrap;}
+  .chip{font-size:12px;padding:3px 10px;border-radius:14px;background:#f0f0f0;color:var(--text-2);cursor:pointer;}
+  .chip.on{background:#e6f4ff;color:var(--primary);}
+  .wk-list{overflow:auto;flex:1;}
+  .wk-item{padding:12px 14px;border-bottom:1px solid var(--border-2);cursor:pointer;}
+  .wk-item:hover{background:#fafafa;} .wk-item.active{background:#e6f4ff;border-left:3px solid var(--primary);}
+  .wk-item .t{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;gap:6px;}
+  .wk-item .t b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .mid .body{flex:1;overflow:auto;padding:18px;}
+  .mid .composer{border-top:1px solid var(--border-2);padding:12px 14px;}
+  .draft{background:#e6f4ff;border:1px solid #91caff;border-radius:8px;padding:12px;margin-bottom:10px;}
+  .draft .who{font-size:12px;color:var(--primary);font-weight:600;margin-bottom:6px;display:flex;justify-content:space-between;}
+  .draft .acts{display:flex;gap:8px;margin-top:10px;}
+  .composer textarea{resize:none;height:54px;}
+  .prop{padding:14px;overflow:auto;} .prop .row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed var(--border-2);font-size:13px;}
+  .prop label{display:block;font-size:12px;color:var(--text-2);margin:14px 0 6px;}
+  select.input{appearance:auto;}
+  .empty-chat{text-align:center;color:var(--text-2);padding:60px 0;}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="logo"><span class="dot"></span>作者协助 Agent</div>
+    <div class="seg">
+      <a href="06-dashboard.html">数据看板</a>
+      <a href="02-author-chat.html">作者端</a>
+      <a class="active" href="04-agent-workspace.html">座席端</a>
+      <a href="05-knowledge.html">知识库端</a>
+    </div>
+    <div class="spacer"></div>
+    <div class="bell" title="待接单"><span id="bellTxt">🔔</span><span class="badge" id="bellBadge" style="display:none;">0</span></div>
+    <div class="account"><span class="avatar">陈</span><span>座席 · 陈晓</span></div>
+  </div>
+
+  <div class="wk">
+    <!-- 左：工单列表 -->
+    <div class="col card">
+      <div class="hd"><span class="section-title" style="margin:0;">工单队列</span><span class="muted small" id="queueCount">共 0</span></div>
+      <div class="filters" id="filters">
+        <span class="chip on" data-f="all">全部</span>
+        <span class="chip" data-f="pending_agent">待接单</span>
+        <span class="chip" data-f="agent_processing">处理中</span>
+        <span class="chip" data-f="closed">已结束</span>
+      </div>
+      <div class="wk-list" id="wkList"></div>
+    </div>
+
+    <!-- 中：会话 + 回复 -->
+    <div class="col mid card">
+      <div class="hd">
+        <div><b id="hdTitle">—</b> <span id="hdTag" style="margin-left:6px;"></span></div>
+        <div class="muted small" id="hdAuthor"></div>
+      </div>
+      <div class="body"><div class="chat" id="chat"></div></div>
+      <div class="composer" id="composer">
+        <div class="draft" id="draft" style="display:none;">
+          <div class="who"><span>💡 AI 智能回答草稿（基于知识库生成）</span><span class="muted small">相似度 0.81</span></div>
+          <div id="draftText"></div>
+          <div class="refs" style="border-color:#91caff">📎 引用：知识库相关章节（演示占位）</div>
+          <div class="acts">
+            <button class="btn btn-primary btn-sm" onclick="adoptDraft()">采用并发送</button>
+            <button class="btn btn-sm" onclick="editDraft()">编辑后发送</button>
+            <button class="btn btn-sm" onclick="document.getElementById('draft').style.display='none'">弃用</button>
+          </div>
+        </div>
+        <textarea class="input" id="replyInput" placeholder="输入回复…或点击下方「智能回答」生成草稿"></textarea>
+        <div class="flex between center mt8">
+          <button class="btn btn-sm" onclick="genDraft()">⚡ 智能回答</button>
+          <span>
+            <button class="btn btn-sm" id="acceptBtn" onclick="acceptCur()">接单</button>
+            <button class="btn btn-primary btn-sm" id="sendBtn" onclick="sendReply()">发送</button>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右：工单属性 + 填单分类 + 结束 -->
+    <div class="col card prop" id="propPanel"></div>
+  </div>
+
+<script src="assets/app.js"></script>
+<script>
+  MangaCS.seedIfEmpty(MANGA_SEED);
+  function esc(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  var FILTER='all';
+  var CURRENT=null;
+
+  function queue(){
+    return MangaCS.list().filter(function(t){ return t.status!=='ai_processing'; });
+  }
+  function filtered(){
+    var q=queue();
+    return FILTER==='all'?q:q.filter(function(t){return t.status===FILTER;});
+  }
+
+  function ensureCurrent(){
+    var f=filtered();
+    if(!CURRENT || !f.some(function(t){return String(t.id)===String(CURRENT);})){
+      CURRENT=f.length?f[0].id:null;
+    }
+  }
+
+  function renderQueue(){
+    var box=document.getElementById('wkList');
+    var f=filtered();
+    document.getElementById('queueCount').textContent='共 '+queue().length;
+    box.innerHTML=f.map(function(t){
+      var active=String(t.id)===String(CURRENT)?' active':'';
+      return '<div class="wk-item'+active+'" onclick="openTicket('+t.id+')">'
+           +   '<div class="t"><b>#'+t.id+' '+esc(t.title)+'</b>'+MangaCS.tagHtml(t.status)+'</div>'
+           +   '<div class="muted small">'+esc(t.author)+' · '+esc(t.category)+' · '+esc(t.source)+' · '+esc(t.updated_at)+'</div>'
+           + '</div>';
+    }).join('') || '<div class="empty-chat">该筛选下暂无工单</div>';
+    // 角标
+    var n=MangaCS.pendingCount();
+    var b=document.getElementById('bellBadge');
+    if(n>0){ b.style.display='inline-block'; b.textContent=String(n); } else { b.style.display='none'; }
+  }
+
+  function renderChat(){
+    var t=MangaCS.getById(CURRENT);
+    var chat=document.getElementById('chat');
+    if(!t){
+      document.getElementById('hdTitle').textContent='—';
+      document.getElementById('hdTag').innerHTML='';
+      document.getElementById('hdAuthor').textContent='';
+      chat.innerHTML='<div class="empty-chat">请选择左侧工单</div>';
+      document.getElementById('composer').style.display='none';
+      document.getElementById('propPanel').innerHTML='';
+      return;
+    }
+    document.getElementById('composer').style.display='block';
+    document.getElementById('hdTitle').textContent='#'+t.id+' '+t.title;
+    document.getElementById('hdTag').innerHTML=MangaCS.tagHtml(t.status);
+    document.getElementById('hdAuthor').textContent='作者：'+t.author;
+    chat.innerHTML=t.messages.map(function(m){
+      if(m.sender==='author')
+        return '<div class="bubble-row"><div class="bubble ai"><div class="who">'+esc(t.author)+'（作者）</div>'+esc(m.text)+'</div></div>';
+      if(m.sender==='agent')
+        return '<div class="bubble-row me"><div class="bubble agent" style="color:inherit"><div class="who" style="color:#389e0d">陈晓（座席）</div>'+esc(m.text)+'</div></div>';
+      var refs=m.refs?'<div class="refs">'+esc(m.refs)+'</div>':'';
+      return '<div class="bubble-row"><div class="bubble ai"><div class="who">AI 助手</div>'+esc(m.text)+refs+'</div></div>';
+    }).join('') || '<div class="empty-chat">暂无消息</div>';
+
+    // composer 状态
+    var pending = t.status==='pending_agent';
+    var closed = t.status==='closed';
+    document.getElementById('acceptBtn').style.display=pending?'inline-block':'none';
+    document.getElementById('sendBtn').disabled=closed||pending;
+    document.getElementById('replyInput').disabled=closed||pending;
+    document.getElementById('replyInput').placeholder=pending?'请先「接单」后再回复':(closed?'工单已结束':'输入回复…或点击「智能回答」生成草稿');
+    document.getElementById('draft').style.display='none';
+    document.querySelector('.mid .body').scrollTop=99999;
+    renderProp(t);
+  }
+
+  function renderProp(t){
+    var cats=['流程指引','合同问答','交稿规则','其他'];
+    var opts=cats.map(function(c){return '<option'+(t.category.indexOf(c)===0?' selected':'')+'>'+c+'</option>';}).join('');
+    var closed=t.status==='closed';
+    document.getElementById('propPanel').innerHTML=
+      '<div class="section-title">工单属性</div>'
+      +'<div class="row"><span class="muted">工单号</span><b>#'+t.id+'</b></div>'
+      +'<div class="row"><span class="muted">作者</span><span>'+esc(t.author)+'</span></div>'
+      +'<div class="row"><span class="muted">来源</span><span>'+esc(t.source)+'</span></div>'
+      +'<div class="row"><span class="muted">更新时间</span><span>'+esc(t.updated_at)+'</span></div>'
+      +'<div class="row"><span class="muted">当前状态</span>'+MangaCS.tagHtml(t.status)+'</div>'
+      +'<label>填单分类（写入工单元数据标签）</label>'
+      +'<select class="input" id="catSel" '+(closed?'disabled':'')+'>'+opts+'</select>'
+      +'<label>处理备注</label>'
+      +'<textarea class="input" id="noteInput" style="height:60px;resize:none;" placeholder="内部备注，作者不可见" '+(closed?'disabled':'')+'>'+esc(t.note||'')+'</textarea>'
+      +'<button class="btn btn-primary" style="width:100%;margin-top:16px;" '+(closed?'disabled':'')+' onclick="saveClassify()">保存分类</button>'
+      +'<button class="btn" style="width:100%;margin-top:8px;color:#cf1322;border-color:#ffa39e;" '+(closed?'disabled':'')+' onclick="closeCur()">结束工单</button>'
+      +'<div class="muted small mt8">结束后该工单转为「已结束」，作者不可再发送消息。</div>';
+  }
+
+  function refresh(){ ensureCurrent(); renderQueue(); renderChat(); }
+
+  // —— 交互 ——
+  function openTicket(id){ CURRENT=id; refresh(); }
+
+  document.getElementById('filters').addEventListener('click', function(e){
+    var chip=e.target.closest('.chip'); if(!chip) return;
+    document.querySelectorAll('.chip').forEach(function(c){c.classList.remove('on');});
+    chip.classList.add('on'); FILTER=chip.dataset.f; CURRENT=null; refresh();
+  });
+
+  function acceptCur(){ MangaCS.accept(CURRENT); refresh(); }
+
+  function sendReply(){
+    var t=MangaCS.getById(CURRENT); if(!t||t.status!=='agent_processing') return;
+    var inp=document.getElementById('replyInput'); var text=inp.value.trim(); if(!text) return;
+    MangaCS.addMessage(CURRENT,{sender:'agent',text:text});
+    inp.value=''; document.getElementById('draft').style.display='none';
+    refresh();
+  }
+
+  function genDraft(){
+    var t=MangaCS.getById(CURRENT); if(!t||t.status!=='agent_processing') { alert('请先接单后再生成草稿'); return; }
+    document.getElementById('draftText').textContent='你好，关于「'+t.title+'」，经核实（演示占位）：建议你前往「作者中心」查看对应说明；如仍有疑问我可进一步协助。给你带来不便敬请谅解。';
+    document.getElementById('draft').style.display='block';
+  }
+  function adoptDraft(){
+    MangaCS.addMessage(CURRENT,{sender:'agent',text:document.getElementById('draftText').textContent});
+    document.getElementById('draft').style.display='none'; refresh();
+  }
+  function editDraft(){
+    document.getElementById('replyInput').value=document.getElementById('draftText').textContent;
+    document.getElementById('draft').style.display='none';
+    document.getElementById('replyInput').focus();
+  }
+
+  function saveClassify(){
+    var cat=document.getElementById('catSel').value;
+    var note=document.getElementById('noteInput').value;
+    MangaCS.update(CURRENT,{category:cat, note:note});
+    alert('已保存分类：'+cat); refresh();
+  }
+  function closeCur(){
+    if(!confirm('确定结束工单 #'+CURRENT+' ？结束后作者不可再发送消息。')) return;
+    MangaCS.close(CURRENT); refresh();
+  }
+
+  refresh();
+</script>
+</body>
+</html>

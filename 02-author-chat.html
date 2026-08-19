@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>作者端·咨询对话 · 漫画客服</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .layout{display:grid;grid-template-columns:260px 1fr;gap:16px;height:calc(100vh - 56px);padding:16px;max-width:1440px;margin:0 auto;}
+  .side{display:flex;flex-direction:column;overflow:hidden;}
+  .side .hd{padding:14px 16px;border-bottom:1px solid var(--border-2);display:flex;justify-content:space-between;align-items:center;}
+  .side .list{overflow:auto;flex:1;}
+  .ticket-item{padding:12px 16px;border-bottom:1px solid var(--border-2);cursor:pointer;position:relative;}
+  .ticket-item:hover{background:#fafafa;} .ticket-item.active{background:#e6f4ff;}
+  .ticket-item .t{font-size:13px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:6px;}
+  .ticket-item .t b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .ticket-del{opacity:0;background:none;border:none;cursor:pointer;color:#cf1322;font-size:13px;padding:2px 4px;}
+  .ticket-item:hover .ticket-del{opacity:1;}
+  .main{display:flex;flex-direction:column;overflow:hidden;}
+  .main .hd{padding:12px 18px;border-bottom:1px solid var(--border-2);display:flex;justify-content:space-between;align-items:center;}
+  .chat-area{flex:1;overflow:auto;padding:20px 18px;}
+  .composer{border-top:1px solid var(--border-2);padding:12px 18px;}
+  .composer .row{display:flex;gap:10px;align-items:flex-end;}
+  .composer textarea{flex:1;resize:none;height:46px;}
+  .ai-suggest{background:#fff7e6;border:1px solid #ffd591;color:#874d00;border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;}
+  .bubble-actions{margin-left:34px;margin-top:-6px;}
+  .btn-link{background:none;border:none;color:var(--primary);cursor:pointer;font-size:13px;padding:4px 0;display:inline-flex;align-items:center;gap:4px;}
+  .btn-link:hover{color:var(--primary-hover);}
+  .empty-chat{text-align:center;color:var(--text-2);padding:60px 0;}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="logo"><span class="dot"></span>作者协助 Agent</div>
+    <div class="seg">
+      <a href="06-dashboard.html">数据看板</a>
+      <a class="active" href="02-author-chat.html">作者端</a>
+      <a href="04-agent-workspace.html">座席端</a>
+      <a href="05-knowledge.html">知识库端</a>
+    </div>
+    <div class="spacer"></div>
+    <div class="bell" title="通知">🔔<span class="badge" id="bellBadge" style="display:none;">0</span></div>
+    <div class="account"><span class="avatar">林</span><span>作者 · 林清欢</span></div>
+  </div>
+
+  <div class="layout">
+    <!-- 左侧：工单列表 -->
+    <div class="side card">
+      <div class="hd">
+        <span class="section-title" style="margin:0;">我的工单</span>
+        <a class="small" href="03-author-tickets.html">全部 ›</a>
+      </div>
+      <div style="padding:10px 16px;border-bottom:1px solid var(--border-2);">
+        <button class="btn btn-primary btn-sm" style="width:100%;" onclick="newConversation()">＋ 发起新咨询</button>
+      </div>
+      <div class="list" id="ticketList"></div>
+    </div>
+
+    <!-- 中部：对话 -->
+    <div class="main card">
+      <div class="hd">
+        <div><b id="hdTitle">—</b> <span id="hdTag" style="margin-left:6px;"></span></div>
+        <span class="muted small" id="hdCat"></span>
+      </div>
+      <div class="chat-area"><div class="chat" id="chat"></div></div>
+      <div class="composer">
+        <div class="ai-suggest" id="aiSuggest" style="display:none;">
+          <span>💡 AI 判断该问题较复杂，建议转人工座席处理。</span>
+          <span style="white-space:nowrap;"><button class="btn btn-sm" onclick="hideSuggest()">继续问 AI</button> <button class="btn btn-primary btn-sm" onclick="doTransfer()">转人工</button></span>
+        </div>
+        <div class="row">
+          <textarea class="input" id="msgInput" placeholder="输入你的问题…（Enter 发送）" onkeydown="onKey(event)"></textarea>
+          <button class="btn btn-primary" id="sendBtn" onclick="sendMsg()">发送</button>
+        </div>
+        <div class="muted small mt8" id="statusHint"></div>
+      </div>
+    </div>
+  </div>
+
+<script src="assets/app.js"></script>
+<script>
+  MangaCS.seedIfEmpty(MANGA_SEED);
+  function qs(k){ return new URLSearchParams(location.search).get(k); }
+  function go(id){ location.href='02-author-chat.html?ticket='+id; }
+
+  var ME='林清欢';
+  function myTickets(){ return MangaCS.list().filter(function(t){return t.author===ME;}); }
+
+  var CURRENT = qs('ticket');
+  // 默认/兜底：打开第一条工单
+  if(!CURRENT || !MangaCS.getById(CURRENT)){ var l=myTickets(); CURRENT=l.length?l[0].id:null; }
+
+  function esc(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  // 左侧列表
+  function renderList(){
+    var box=document.getElementById('ticketList');
+    var list=myTickets();
+    box.innerHTML=list.map(function(t){
+      var active=String(t.id)===String(CURRENT)?' active':'';
+      return '<div class="ticket-item'+active+'" onclick="go('+t.id+')">'
+           +   '<div class="t"><b>#'+t.id+' '+esc(t.title)+'</b>'+MangaCS.tagHtml(t.status)
+           +     '<button class="ticket-del" title="删除工单" onclick="event.stopPropagation();delTicket('+t.id+')">🗑</button></div>'
+           +   '<div class="muted small">'+esc(t.updated_at)+' · '+esc(t.category)+'</div>'
+           + '</div>';
+    }).join('');
+  }
+
+  // 对话区
+  function renderChat(){
+    var t=MangaCS.getById(CURRENT);
+    var chat=document.getElementById('chat');
+    if(!t){
+      document.getElementById('hdTitle').textContent='—';
+      document.getElementById('hdTag').innerHTML='';
+      document.getElementById('hdCat').textContent='';
+      chat.innerHTML='<div class="empty-chat">暂无工单，点击左上「＋ 发起新咨询」开始。</div>';
+      document.getElementById('msgInput').disabled=true;
+      document.getElementById('sendBtn').disabled=true;
+      document.getElementById('statusHint').textContent='';
+      return;
+    }
+    document.getElementById('hdTitle').textContent='#'+t.id+' '+t.title;
+    document.getElementById('hdTag').innerHTML=MangaCS.tagHtml(t.status);
+    document.getElementById('hdCat').textContent=t.category;
+
+    if(!t.messages.length){
+      chat.innerHTML='<div class="empty-chat">这是一条新会话，发送你的第一个问题，AI 将基于知识库检索作答。</div>';
+    } else {
+      chat.innerHTML=t.messages.map(function(m){
+        if(m.sender==='author')
+          return '<div class="bubble-row me"><div class="bubble me"><div class="who">我</div>'+esc(m.text)+'</div></div>';
+        if(m.sender==='agent')
+          return '<div class="bubble-row"><div class="bubble agent" style="color:inherit"><div class="who" style="color:#389e0d">陈晓（座席）</div>'+esc(m.text)+'</div></div>';
+        var refs=m.refs?'<div class="refs">'+esc(m.refs)+'</div>':'';
+        return '<div class="bubble-row"><div class="bubble ai"><div class="who">AI 助手</div>'+esc(m.text)+refs+'</div></div>';
+      }).join('');
+    }
+
+    // AI 处理中且有对话时，提供「转人工」入口
+    var canTransfer = t.status==='ai_processing' && t.messages.length>0;
+    if(canTransfer){
+      chat.innerHTML+='<div class="bubble-actions"><button class="btn-link" onclick="showSuggest()">🙋 没解决？转人工客服</button></div>';
+    }
+
+    // composer 状态
+    var closed = t.status==='closed';
+    document.getElementById('msgInput').disabled=closed;
+    document.getElementById('sendBtn').disabled=closed;
+    document.getElementById('aiSuggest').style.display='none';
+    var hint={ai_processing:'AI 处理中',pending_agent:'已转人工，等待座席接单',agent_processing:'座席处理中',closed:'已结束工单不可再发送消息'}[t.status];
+    document.getElementById('statusHint').textContent='本工单状态：'+hint;
+    document.querySelector('.chat-area').scrollTop=99999;
+  }
+
+  function refresh(){ renderList(); renderChat(); }
+
+  // —— 增 ——
+  function newConversation(){ var t=MangaCS.create('新的咨询'); go(t.id); }
+
+  // —— 删 ——
+  function delTicket(id){
+    if(!confirm('确定删除工单 #'+id+' ？该操作不可撤销。')) return;
+    MangaCS.remove(id);
+    if(String(id)===String(CURRENT)){
+      var l=myTickets(); CURRENT=l.length?l[0].id:null;
+    }
+    refresh();
+  }
+
+  // —— 改：发送消息 + Mock AI 回复 ——
+  function sendMsg(){
+    var t=MangaCS.getById(CURRENT); if(!t||t.status==='closed') return;
+    var inp=document.getElementById('msgInput'); var text=inp.value.trim(); if(!text) return;
+    MangaCS.addMessage(CURRENT, {sender:'author', text:text});
+    inp.value='';
+    // 新会话首条消息：用问题作为标题
+    if(t.messages.length===0 && t.title==='新的咨询'){
+      MangaCS.update(CURRENT, {title:text.slice(0,12)});
+    }
+    refresh();
+    // 仅 AI 处理中工单生成 AI 回复
+    if(MangaCS.getById(CURRENT).status==='ai_processing'){
+      setTimeout(function(){
+        MangaCS.addMessage(CURRENT, {sender:'ai',
+          text:'已基于知识库检索为你解答（演示占位）。如需更精准的人工核实，可点击下方「转人工」。',
+          refs:'📎 引用：《知识库》相关章节 · 命中相似度 0.86'});
+        refresh();
+      }, 500);
+    }
+  }
+  function onKey(e){ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); sendMsg(); } }
+
+  // —— 转人工 ——
+  function showSuggest(){ document.getElementById('aiSuggest').style.display='flex'; }
+  function hideSuggest(){ document.getElementById('aiSuggest').style.display='none'; }
+  function doTransfer(){
+    MangaCS.transferToAgent(CURRENT);
+    alert('已转人工，工单进入座席「待接单」队列，可在座席端查看。');
+    refresh();
+  }
+
+  refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>数据看板 · 作者协助 Agent</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px;}
+  .kpi{padding:18px 20px;}
+  .kpi .lab{font-size:13px;color:var(--text-2);display:flex;align-items:center;gap:6px;}
+  .kpi .num{font-size:30px;font-weight:700;margin-top:8px;line-height:1;}
+  .kpi .sub{font-size:12px;color:var(--text-2);margin-top:8px;}
+  .kpi .num.blue{color:var(--primary);} .kpi .num.green{color:#389e0d;}
+  .kpi .num.orange{color:#d48806;} .kpi .num.purple{color:#722ed1;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;}
+  .panel{padding:18px 20px;}
+  .panel h3{font-size:15px;margin:0 0 16px;}
+  .bar-row{display:flex;align-items:center;gap:12px;margin-bottom:12px;font-size:13px;}
+  .bar-row .bl{width:84px;color:var(--text-2);flex-shrink:0;}
+  .bar-track{flex:1;background:#f0f0f0;border-radius:6px;height:18px;overflow:hidden;}
+  .bar-fill{height:100%;border-radius:6px;}
+  .bar-row .bv{width:54px;text-align:right;flex-shrink:0;}
+  .donut{display:flex;align-items:center;gap:24px;}
+  .donut .ring{width:150px;height:150px;border-radius:50%;flex-shrink:0;}
+  .legend{font-size:13px;}
+  .legend .li{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+  .legend .dot2{width:10px;height:10px;border-radius:2px;}
+  .kb-stat{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;text-align:center;}
+  .kb-stat .b{padding:14px;border:1px solid var(--border-2);border-radius:8px;}
+  .kb-stat .n{font-size:22px;font-weight:700;}
+  .recent .r{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px dashed var(--border-2);font-size:13px;}
+  .recent .r:last-child{border-bottom:none;}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="logo"><span class="dot"></span>作者协助 Agent</div>
+    <div class="seg">
+      <a class="active" href="06-dashboard.html">数据看板</a>
+      <a href="02-author-chat.html">作者端</a>
+      <a href="04-agent-workspace.html">座席端</a>
+      <a href="05-knowledge.html">知识库端</a>
+    </div>
+    <div class="spacer"></div>
+    <div class="bell">🔔</div>
+    <div class="account"><span class="avatar">运</span><span>运营 · 数据看板</span></div>
+  </div>
+
+  <div class="page">
+    <div class="flex between center" style="margin-bottom:16px;">
+      <div class="section-title" style="margin:0;">数据看板 · 总览</div>
+      <span class="muted small" id="updated"></span>
+    </div>
+
+    <!-- KPI 卡片 -->
+    <div class="kpis" id="kpis"></div>
+
+    <!-- 工单状态分布 + 分类分布 -->
+    <div class="grid2">
+      <div class="card panel">
+        <h3>工单状态分布</h3>
+        <div class="donut">
+          <div class="ring" id="ring"></div>
+          <div class="legend" id="legend"></div>
+        </div>
+      </div>
+      <div class="card panel">
+        <h3>工单分类分布</h3>
+        <div id="catBars"></div>
+      </div>
+    </div>
+
+    <!-- 知识库 + 最近工单 -->
+    <div class="grid2">
+      <div class="card panel">
+        <h3>知识库概览</h3>
+        <div class="kb-stat" id="kbStat"></div>
+        <div class="muted small mt16" id="kbNote"></div>
+      </div>
+      <div class="card panel recent">
+        <h3>最近工单</h3>
+        <div id="recent"></div>
+      </div>
+    </div>
+  </div>
+
+<script src="assets/app.js"></script>
+<script>
+  MangaCS.seedIfEmpty(MANGA_SEED);
+  MangaKB.seedIfEmpty(MANGA_KB_SEED);
+  function esc(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  var tickets=MangaCS.list();
+  var total=tickets.length;
+  function cnt(s){ return tickets.filter(function(t){return t.status===s;}).length; }
+  var ai=cnt('ai_processing'), pend=cnt('pending_agent'), proc=cnt('agent_processing'), closedCnt=cnt('closed');
+  var unprocessed=pend+ai+proc;        // 未结案
+  var transferred=tickets.filter(function(t){return t.source==='AI 转人工';}).length;
+  var aiSolved=tickets.filter(function(t){return t.source==='作者发起' && (t.status==='closed'||t.status==='ai_processing');}).length;
+
+  // —— KPI ——
+  var rate=total?Math.round(closedCnt/total*100):0;
+  var transferRate=total?Math.round(transferred/total*100):0;
+  document.getElementById('kpis').innerHTML=[
+    {lab:'📋 工单总数', num:total, cls:'blue', sub:'全部作者累计'},
+    {lab:'✅ 已处理（已结束）', num:closedCnt, cls:'green', sub:'结案率 '+rate+'%'},
+    {lab:'⏳ 未处理', num:unprocessed, cls:'orange', sub:'待接单 '+pend+' · 处理中 '+proc+' · AI '+ai},
+    {lab:'🙋 转人工工单', num:transferred, cls:'purple', sub:'转人工率 '+transferRate+'%'}
+  ].map(function(k){
+    return '<div class="card kpi"><div class="lab">'+k.lab+'</div><div class="num '+k.cls+'">'+k.num+'</div><div class="sub">'+k.sub+'</div></div>';
+  }).join('');
+
+  // —— 状态环形图（conic-gradient）——
+  var segs=[
+    {k:'AI处理中', v:ai, c:'#722ed1'},
+    {k:'待接单', v:pend, c:'#faad14'},
+    {k:'座席处理中', v:proc, c:'#1677ff'},
+    {k:'已结束', v:closedCnt, c:'#8c8c8c'}
+  ];
+  var acc=0, stops=[];
+  segs.forEach(function(s){
+    var from=total?acc/total*360:0; acc+=s.v; var to=total?acc/total*360:0;
+    stops.push(s.c+' '+from+'deg '+to+'deg');
+  });
+  var ring=document.getElementById('ring');
+  ring.style.background= total? 'conic-gradient('+stops.join(',')+')' : '#f0f0f0';
+  ring.style.position='relative';
+  ring.innerHTML='<div style="position:absolute;inset:28px;background:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;"><b style="font-size:22px;">'+total+'</b><span class="muted small">工单</span></div>';
+  document.getElementById('legend').innerHTML=segs.map(function(s){
+    var pct=total?Math.round(s.v/total*100):0;
+    return '<div class="li"><span class="dot2" style="background:'+s.c+'"></span>'+s.k+'　<b>'+s.v+'</b>　<span class="muted">'+pct+'%</span></div>';
+  }).join('');
+
+  // —— 分类分布 ——
+  var catMap={};
+  tickets.forEach(function(t){ var c=(t.category||'未分类').split(' ')[0]; catMap[c]=(catMap[c]||0)+1; });
+  var cats=Object.keys(catMap).map(function(k){return {k:k,v:catMap[k]};}).sort(function(a,b){return b.v-a.v;});
+  var maxV=cats.reduce(function(m,c){return Math.max(m,c.v);},1);
+  var colors=['#1677ff','#722ed1','#13c2c2','#fa8c16','#52c41a','#eb2f96'];
+  document.getElementById('catBars').innerHTML=cats.map(function(c,i){
+    var w=Math.round(c.v/maxV*100);
+    return '<div class="bar-row"><span class="bl" title="'+esc(c.k)+'">'+esc(c.k)+'</span>'
+         +'<span class="bar-track"><span class="bar-fill" style="width:'+w+'%;background:'+colors[i%colors.length]+'"></span></span>'
+         +'<span class="bv"><b>'+c.v+'</b></span></div>';
+  }).join('') || '<div class="muted">暂无数据</div>';
+
+  // —— 知识库概览 ——
+  var kb=MangaKB.list();
+  var kbDone=kb.filter(function(f){return f.status==='done';}).length;
+  var kbIng=kb.filter(function(f){return f.status==='ingesting';}).length;
+  var kbFail=kb.filter(function(f){return f.status==='failed';}).length;
+  var qaTotal=kb.reduce(function(s,f){return s+(f.qaCount||0);},0);
+  var chunkTotal=kb.reduce(function(s,f){return s+(f.chunks||0);},0);
+  document.getElementById('kbStat').innerHTML=[
+    {n:kb.length, l:'文件总数', c:'var(--primary)'},
+    {n:chunkTotal, l:'切片总数', c:'#13c2c2'},
+    {n:qaTotal, l:'QA 问答对', c:'#722ed1'}
+  ].map(function(s){ return '<div class="b"><div class="n" style="color:'+s.c+'">'+s.n+'</div><div class="muted small">'+s.l+'</div></div>'; }).join('');
+  document.getElementById('kbNote').innerHTML='入库完成 <b>'+kbDone+'</b> · 入库中 <b>'+kbIng+'</b> · 解析失败 <b style="color:#cf1322">'+kbFail+'</b>';
+
+  // —— 最近工单 ——
+  document.getElementById('recent').innerHTML=tickets.slice(0,6).map(function(t){
+    return '<div class="r"><span><b>#'+t.id+'</b> '+esc(t.title)+'<span class="muted small">　'+esc(t.author)+'</span></span>'
+         +'<span>'+MangaCS.tagHtml(t.status)+'<span class="muted small">　'+esc(t.updated_at)+'</span></span></div>';
+  }).join('') || '<div class="muted">暂无工单</div>';
+
+  document.getElementById('updated').textContent='数据实时统计 · 共 '+total+' 工单 / '+kb.length+' 知识文件';
+</script>
+</body>
+</html>

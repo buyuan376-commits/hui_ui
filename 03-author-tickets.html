@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>作者端·历史工单 · 漫画客服</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <div class="topbar">
+    <div class="logo"><span class="dot"></span>作者协助 Agent</div>
+    <div class="seg">
+      <a href="06-dashboard.html">数据看板</a>
+      <a class="active" href="02-author-chat.html">作者端</a>
+      <a href="04-agent-workspace.html">座席端</a>
+      <a href="05-knowledge.html">知识库端</a>
+    </div>
+    <div class="spacer"></div>
+    <div class="bell" title="3 条未读通知">🔔<span class="badge">3</span></div>
+    <div class="account"><span class="avatar">林</span><span>作者 · 林清欢</span></div>
+  </div>
+
+  <div class="page">
+    <div class="flex between center" style="margin-bottom:16px;">
+      <div class="section-title" style="margin:0;">我的历史工单</div>
+      <div class="flex gap8">
+        <input class="input" id="search" style="width:220px;" placeholder="搜索工单标题…" oninput="render()">
+        <button class="btn btn-primary" onclick="newConv()">+ 发起新咨询</button>
+      </div>
+    </div>
+    <div class="card" style="overflow:hidden;">
+      <table>
+        <thead><tr><th style="width:90px;">工单号</th><th>标题</th><th style="width:120px;">分类</th><th style="width:130px;">状态</th><th style="width:160px;">最近更新</th><th style="width:140px;">操作</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="muted small mt16" id="footer"></div>
+  </div>
+
+<script src="assets/app.js"></script>
+<script>
+  MangaCS.seedIfEmpty(MANGA_SEED);
+  var ME='林清欢';
+  function esc(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function newConv(){ var t=MangaCS.create('新的咨询'); location.href='02-author-chat.html?ticket='+t.id; }
+  function delT(id){ if(!confirm('确定删除工单 #'+id+' ？')) return; MangaCS.remove(id); render(); }
+
+  function render(){
+    var kw=(document.getElementById('search').value||'').trim();
+    var list=MangaCS.list().filter(function(t){return t.author===ME;})
+      .filter(function(t){return !kw || t.title.indexOf(kw)>=0;});
+    document.getElementById('rows').innerHTML=list.map(function(t){
+      var closed=t.status==='closed';
+      var act=closed?'查看':'继续';
+      return '<tr><td>#'+t.id+'</td><td>'+esc(t.title)+'</td>'
+           +'<td><span class="tag cat">'+esc(t.category)+'</span></td>'
+           +'<td>'+MangaCS.tagHtml(t.status)+'</td><td>'+esc(t.updated_at)+'</td>'
+           +'<td><a href="02-author-chat.html?ticket='+t.id+'">'+act+'</a>'
+           +' · <a href="#" style="color:#cf1322" onclick="delT('+t.id+');return false;">删除</a></td></tr>';
+    }).join('') || '<tr><td colspan="6" class="muted" style="text-align:center;padding:30px;">无匹配工单</td></tr>';
+    document.getElementById('footer').textContent='共 '+list.length+' 条 · 已结束工单仅可查看，不可继续发送消息。';
+  }
+  render();
+</script>
+</body>
+</html>
